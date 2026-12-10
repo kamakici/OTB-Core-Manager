@@ -41,7 +41,7 @@ jobs:
             fi
           fi
           if [ -z "$PKG_FILE" ]; then
-            echo "ERROR: package.json tidak ditemukan. Upload isi ZIP (package.json, capacitor.config.json, folder www/) atau upload file ZIP-nya ke repository."
+            echo "ERROR: package.json tidak ditemukan. Upload isi ZIP atau file ZIP-nya ke repository."
             ls -la
             exit 1
           fi
@@ -51,6 +51,13 @@ jobs:
           npm install
           npx cap add android
           npx cap sync android
+          if [ -d "assets/android-icons" ]; then
+            for d in assets/android-icons/mipmap-*; do
+              name=$(basename "$d")
+              mkdir -p "android/app/src/main/res/$name"
+              cp -f "$d"/*.png "android/app/src/main/res/$name/"
+            done
+          fi
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
