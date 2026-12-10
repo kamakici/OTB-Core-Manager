@@ -30,21 +30,36 @@ jobs:
             yes | "$SDK_MGR" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Install dependencies & generate Android project
+      - name: Locate project & build Android APK
         run: |
+          PKG_FILE=$(find . -maxdepth 4 -name "package.json" -not -path "*/node_modules/*" | head -n 1)
+          if [ -z "$PKG_FILE" ]; then
+            ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+            if [ -n "$ZIP_FILE" ]; then
+              unzip -o "$ZIP_FILE" -d ./otb-src
+              PKG_FILE=$(find ./otb-src -maxdepth 4 -name "package.json" | head -n 1)
+            fi
+          fi
+          if [ -z "$PKG_FILE" ]; then
+            echo "ERROR: package.json tidak ditemukan. Upload isi ZIP (package.json, capacitor.config.json, folder www/) atau upload file ZIP-nya ke repository."
+            ls -la
+            exit 1
+          fi
+          PROJ_DIR=$(dirname "$PKG_FILE")
+          echo "Project ditemukan di: $PROJ_DIR"
+          cd "$PROJ_DIR"
           npm install
           npx cap add android
           npx cap sync android
-
-      - name: Build Debug APK
-        run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          mkdir -p "${GITHUB_WORKSPACE}/apk-out"
+          cp app/build/outputs/apk/debug/app-debug.apk "${GITHUB_WORKSPACE}/apk-out/OTB-Core-Manager.apk"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: OTB-Core-Manager-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: apk-out/OTB-Core-Manager.apk
           retention-days: 30
