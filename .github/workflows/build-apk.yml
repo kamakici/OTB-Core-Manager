@@ -62,30 +62,21 @@ jobs:
           fi
           if [ -f "assets/otb-signing.keystore" ]; then
             cp -f "assets/otb-signing.keystore" "android/app/otb-signing.keystore"
-            python3 - << 'PYEOF'
-import os, re
-g_path = 'android/app/build.gradle'
-with open(g_path, 'r', encoding='utf-8') as f:
-    g = f.read()
-vcode = int(os.environ.get('BUILD_NUM', '1')) + 10
-g = re.sub(r'versionCode\s+\d+', f'versionCode {vcode}', g)
-g = re.sub(r'versionName\s+"[^"]+"', f'versionName "1.0.{vcode}"', g)
-signing_block = '''    signingConfigs {
-        otbFixed {
-            storeFile file("otb-signing.keystore")
-            storePassword "otbmanager123"
-            keyAlias "otbkey"
-            keyPassword "otbmanager123"
-        }
-    }
-    buildTypes {'''
-if 'otbFixed' not in g:
-    g = g.replace('    buildTypes {', signing_block, 1)
-    g = g.replace('        release {', '        debug {\n            signingConfig signingConfigs.otbFixed\n        }\n        release {\n            signingConfig signingConfigs.otbFixed', 1)
-with open(g_path, 'w', encoding='utf-8') as f:
-    f.write(g)
-print(f'Patched build.gradle: versionCode={vcode}, fixed signingConfig')
-PYEOF
+            node -e '
+              const fs = require("fs");
+              const p = "android/app/build.gradle";
+              let g = fs.readFileSync(p, "utf8");
+              const vcode = (parseInt(process.env.BUILD_NUM || "1", 10) || 1) + 10;
+              g = g.replace(/versionCode\s+\d+/, "versionCode " + vcode);
+              g = g.replace(/versionName\s+"[^"]+"/, "versionName \"1.0." + vcode + "\"");
+              const signBlock = "    signingConfigs {\n        otbFixed {\n            storeFile file(\"otb-signing.keystore\")\n            storePassword \"otbmanager123\"\n            keyAlias \"otbkey\"\n            keyPassword \"otbmanager123\"\n        }\n    }\n    buildTypes {";
+              if (!g.includes("otbFixed")) {
+                g = g.replace("    buildTypes {", signBlock);
+                g = g.replace("        release {", "        debug {\n            signingConfig signingConfigs.otbFixed\n        }\n        release {\n            signingConfig signingConfigs.otbFixed");
+              }
+              fs.writeFileSync(p, g, "utf8");
+              console.log("Patched build.gradle: versionCode=" + vcode);
+            '
           fi
           cd android
           chmod +x gradlew
