@@ -34,16 +34,16 @@ jobs:
         env:
           BUILD_NUM: ${{ github.run_number }}
         run: |
-          PKG_FILE=$(find . -maxdepth 4 -name "package.json" -not -path "*/node_modules/*" | head -n 1)
-          if [ -z "$PKG_FILE" ]; then
-            ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
-            if [ -n "$ZIP_FILE" ]; then
-              unzip -o "$ZIP_FILE" -d ./otb-src
-              PKG_FILE=$(find ./otb-src -maxdepth 4 -name "package.json" | head -n 1)
-            fi
+          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Mengekstrak ZIP terbaru: $ZIP_FILE"
+            unzip -o "$ZIP_FILE" -d ./otb-src
+            PKG_FILE=$(find ./otb-src -maxdepth 4 -name "package.json" -not -path "*/node_modules/*" | head -n 1)
+          else
+            PKG_FILE=$(find . -maxdepth 4 -name "package.json" -not -path "*/node_modules/*" | head -n 1)
           fi
           if [ -z "$PKG_FILE" ]; then
-            echo "ERROR: package.json tidak ditemukan. Upload isi ZIP atau file ZIP-nya ke repository."
+            echo "ERROR: package.json tidak ditemukan."
             ls -la
             exit 1
           fi
@@ -60,29 +60,37 @@ jobs:
               cp -f "$d"/*.png "android/app/src/main/res/$name/"
             done
           fi
-          if [ -f "assets/otb-signing.keystore" ]; then
-            cp -f "assets/otb-signing.keystore" "android/app/otb-signing.keystore"
-            node -e '
-              const fs = require("fs");
-              const p = "android/app/build.gradle";
-              let g = fs.readFileSync(p, "utf8");
-              const vcode = (parseInt(process.env.BUILD_NUM || "1", 10) || 1) + 10;
-              g = g.replace(/versionCode\s+\d+/, "versionCode " + vcode);
-              g = g.replace(/versionName\s+"[^"]+"/, "versionName \"1.0." + vcode + "\"");
-              const signBlock = "    signingConfigs {\n        otbFixed {\n            storeFile file(\"otb-signing.keystore\")\n            storePassword \"otbmanager123\"\n            keyAlias \"otbkey\"\n            keyPassword \"otbmanager123\"\n        }\n    }\n    buildTypes {";
-              if (!g.includes("otbFixed")) {
-                g = g.replace("    buildTypes {", signBlock);
-                g = g.replace("        release {", "        debug {\n            signingConfig signingConfigs.otbFixed\n        }\n        release {\n            signingConfig signingConfigs.otbFixed");
-              }
-              fs.writeFileSync(p, g, "utf8");
-              console.log("Patched build.gradle: versionCode=" + vcode);
-            '
+          if [ ! -f "assets/otb-signing.keystore" ]; then
+            echo "ERROR: assets/otb-signing.keystore tidak ditemukan!"
+            exit 1
           fi
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/build.gradle";
+            let g = fs.readFileSync(p, "utf8");
+            const vcode = (parseInt(process.env.BUILD_NUM || "1", 10) || 1) + 20;
+            g = g.replace(/versionCode\s+\d+/, "versionCode " + vcode);
+            g = g.replace(/versionName\s+"[^"]+"/, "versionName \"1.0." + vcode + "\"");
+            fs.writeFileSync(p, g, "utf8");
+            console.log("Updated build.gradle versionCode=" + vcode);
+          '
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
+          cd ..
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+          RAW_APK=$(find android/app/build/outputs/apk -name "*.apk" | head -n 1)
           mkdir -p "${GITHUB_WORKSPACE}/apk-out"
-          cp app/build/outputs/apk/debug/app-debug.apk "${GITHUB_WORKSPACE}/apk-out/OTB-Core-Manager.apk"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$RAW_APK" "${GITHUB_WORKSPACE}/apk-out/aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "assets/otb-signing.keystore" \
+            --ks-pass "pass:otbmanager123" \
+            --ks-key-alias "otbkey" \
+            --key-pass "pass:otbmanager123" \
+            --out "${GITHUB_WORKSPACE}/apk-out/OTB-Core-Manager.apk" \
+            "${GITHUB_WORKSPACE}/apk-out/aligned.apk"
+          rm -f "${GITHUB_WORKSPACE}/apk-out/aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "${GITHUB_WORKSPACE}/apk-out/OTB-Core-Manager.apk"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
